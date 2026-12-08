@@ -22,6 +22,6 @@ default:
 #  pdf:
 #    template: 'https://truman.wcsu.edu/%{unitid}.pdf'
   ead:
-    template: 'https://truman.wcsu.edu/eads/%{eadid}.xml'
+    template: 'https://archives.library.wcsu.edu/eads/%{eadid}.xml'
 #    template: 'https://truman.wcsu.edu/eads/%{unitid}.xml'
 

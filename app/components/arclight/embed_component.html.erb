@@ -9,17 +9,12 @@
   top: 0;
   right: 0;
   bottom: 0;
-  left: 56px;          /* physically starts to the right of Mirador rail */
-  z-index: 9999;       /* above Mirador panes */
+  left: 56px;
+  z-index: 9999;
   background: #fff;
   overflow: auto;
   padding: 1rem;
   box-sizing: border-box;
-}
-
-/* Keep footer link visible at bottom */
-.mirador-probe-wrapper .probe-auth {
-  min-height: calc(100% - 52px);
 }
 
 .mirador-probe-wrapper .al-digital-object {
@@ -28,6 +23,45 @@
   background: #fff;
   padding-top: .5rem;
   border-top: 1px solid #dee2e6;
+}
+
+/*
+ * Clean replacement for Mirador's red error panel.
+ */
+.viewer-fallback {
+  min-height: 260px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  text-align: center;
+  color: #495057;
+}
+
+.viewer-fallback h3 {
+  margin: 0 0 .75rem;
+  font-size: 1.25rem;
+  line-height: 1.3;
+  color: #212529;
+}
+
+.viewer-fallback p {
+  max-width: 30rem;
+  margin: 0 0 1rem;
+  line-height: 1.5;
+}
+
+.viewer-fallback-icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-bottom: 1rem;
+  border: 2px solid #6c757d;
+  border-radius: 50%;
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 600;
+  color: #6c757d;
 }
 
 /* Small screens */
@@ -46,9 +80,11 @@
   <%
     probed = []
     unprobed = []
+
     embeddable_resources.each do |r|
       begin
         host = URI.parse(r.href.to_s).host
+
         if probed_domains.include?(host)
           probed << r
         else
@@ -60,107 +96,116 @@
     end
   %>
 
-  <%# Safe domains — render normally via collection %>
+  <%# Domains that do not need special handling %>
   <% if unprobed.any? %>
-    <%= render Arclight::OembedViewerComponent.with_collection(unprobed, document: @document) %>
+    <%= render Arclight::OembedViewerComponent.with_collection(
+      unprobed,
+      document: @document
+    ) %>
   <% end %>
 
-  <%# Potentially protected domains — render component but gate with probe overlay %>
+  <%# Domains whose external viewer may reject cross-origin requests %>
   <% probed.each do |resource| %>
     <%
       href = resource.href.to_s
-      # Same display_url logic as linked_resources
+
       if href.include?('/omeka-s/iiif/')
         manifest_id = href.match(/iiif\/3\/(\d+)\/manifest/)&.[](1)
-        display_url = manifest_id ? "https://archives.library.wcsu.edu/omeka-s/s/digital/item/#{manifest_id}" : href
-      elsif href.include?('ctdigitalarchive.org') && href.include?('/iiif-p/manifest')
+        display_url =
+          if manifest_id
+            "https://archives.library.wcsu.edu/omeka-s/s/digital/item/#{manifest_id}"
+          else
+            href
+          end
+      elsif href.include?('ctdigitalarchive.org') &&
+            href.include?('/iiif-p/manifest')
         display_url = href.gsub('/iiif-p/manifest', '')
-      elsif href.include?('collections.library.yale.edu') && href.include?('/manifests/')
+      elsif href.include?('collections.library.yale.edu') &&
+            href.include?('/manifests/')
         yale_id = href.match(/\/manifests\/(\d+)\.json$/)&.[](1)
-        display_url = yale_id ? "https://collections.library.yale.edu/catalog/#{yale_id}" : href
+        display_url =
+          if yale_id
+            "https://collections.library.yale.edu/catalog/#{yale_id}"
+          else
+            href
+          end
       else
         display_url = href
       end
     %>
 
-    <div class="mirador-probe-wrapper"
-         data-manifest-url="<%= href %>"
-         data-display-url="<%= display_url %>"
-         data-domain="<%= URI.parse(href).host rescue 'this site' %>"
-         style="position: relative; min-height: 300px;">
-
-      <%# The viewer is rendered immediately but sits behind the overlay %>
+    <div
+      class="mirador-probe-wrapper"
+      data-manifest-url="<%= href %>"
+      data-display-url="<%= display_url %>"
+      data-domain="<%= URI.parse(href).host rescue 'this site' %>"
+    >
       <div class="viewer-container">
-         <%= render Arclight::OembedViewerComponent.new(resource: resource, document: @document) %>
+        <%= render Arclight::OembedViewerComponent.new(
+          resource: resource,
+          document: @document
+        ) %>
       </div>
 
-      <%# Overlay: starts visible, removed on success, shows auth box on failure %>
-      <div class="probe-overlay" style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: white;  padding: 1rem;">
-        <div class="probe-loading">
-          <div class="spinner-border spinner-border-sm" role="status"></div>
-          <span class="ms-2">Checking access to <%= URI.parse(href).host rescue 'this site' %>...</span>
-        </div>
-
-        <div class="probe-auth d-none">
-          <div class="alert alert-info" role="alert">
-            <h5 class="alert-heading">External Authentication Required</h5>
-            <p>
-              This item is hosted by <strong><%= URI.parse(href).host rescue 'this site' %></strong>.
-              Their security system requires a quick verification before the viewer can load.
-            </p>
-            <hr>
-            <p class="mb-0">
-              <a href="<%= display_url %>" target="_blank" class="btn btn-primary btn-sm">
-                Click here to verify and open this item
-              </a>
-            </p>
-            <p class="mt-2 mb-0 small text-muted">
-              After verifying, return to this page and <strong>refresh</strong> to load the viewer.
-            </p>
+      <%# This covers Mirador while it loads. It is removed on success. %>
+      <div class="probe-overlay">
+        <div class="probe-loading text-center">
+          <div class="spinner-border spinner-border-sm" role="status">
+            <span class="visually-hidden">Loading...</span>
           </div>
+          <span class="ms-2">Loading image viewer...</span>
         </div>
-
-
       </div>
     </div>
 
-    <div class="al-digital-object mb-2">
-      <%
-        href = resource.href.to_s
-        if href.include?('/omeka-s/iiif/')
-          manifest_id = href.match(/iiif\/3\/(\d+)\/manifest/)&.[](1)
-          display_url = manifest_id ? "https://archives.library.wcsu.edu/omeka-s/s/digital/item/#{manifest_id}" : href
-        elsif href.include?('ctdigitalarchive.org') && href.include?('/iiif-p/manifest')
-          display_url = href.gsub('/iiif-p/manifest', '')
-        elsif href.include?('collections.library.yale.edu') && href.include?('/manifests/')
-          yale_id = href.match(/\/manifests\/(\d+)\.json$/)&.[](1)
-          display_url = yale_id ? "https://collections.library.yale.edu/catalog/#{yale_id}" : href
-        else
-          display_url = href
-        end
-      %>
-      <%= link_to(resource.label, display_url, target: "_blank", class: "btn btn-outline-primary btn-sm") %>
-    </div>
-
+<!--    <div class="al-digital-object mb-2">
+      <%= link_to(
+        resource.label,
+        display_url,
+        target: "_blank",
+        rel: "noopener",
+        class: "btn btn-outline-primary btn-sm"
+      ) %>
+    </div> -->
   <% end %>
 
   <% linked_resources.each do |resource| %>
     <div class="al-digital-object mb-2">
       <%
         href = resource.href.to_s
+
         if href.include?('/omeka-s/iiif/')
           manifest_id = href.match(/iiif\/3\/(\d+)\/manifest/)&.[](1)
-          display_url = manifest_id ? "https://archives.library.wcsu.edu/omeka-s/s/digital/item/#{manifest_id}" : href
-        elsif href.include?('ctdigitalarchive.org') && href.include?('/iiif-p/manifest')
+          display_url =
+            if manifest_id
+              "https://archives.library.wcsu.edu/omeka-s/s/digital/item/#{manifest_id}"
+            else
+              href
+            end
+        elsif href.include?('ctdigitalarchive.org') &&
+              href.include?('/iiif-p/manifest')
           display_url = href.gsub('/iiif-p/manifest', '')
-        elsif href.include?('collections.library.yale.edu') && href.include?('/manifests/')
+        elsif href.include?('collections.library.yale.edu') &&
+              href.include?('/manifests/')
           yale_id = href.match(/\/manifests\/(\d+)\.json$/)&.[](1)
-          display_url = yale_id ? "https://collections.library.yale.edu/catalog/#{yale_id}" : href
+          display_url =
+            if yale_id
+              "https://collections.library.yale.edu/catalog/#{yale_id}"
+            else
+              href
+            end
         else
           display_url = href
         end
       %>
-      <%= link_to(resource.label, display_url, target: "_blank", class: "btn btn-outline-primary btn-sm") %>
+
+      <%= link_to(
+        resource.label,
+        display_url,
+        target: "_blank",
+        rel: "noopener",
+        class: "btn btn-outline-primary btn-sm"
+      ) %>
     </div>
   <% end %>
 </div>
@@ -168,80 +213,172 @@
 <script>
 (function() {
   function initMiradorProbe(root) {
-    (root || document).querySelectorAll('.mirador-probe-wrapper').forEach(function(wrapper) {
-      if (wrapper.dataset.probeReady === 'true') return;
-      wrapper.dataset.probeReady = 'true';
+    (root || document)
+      .querySelectorAll('.mirador-probe-wrapper')
+      .forEach(function(wrapper) {
+        if (wrapper.dataset.probeReady === 'true') return;
 
-      var manifestUrl = wrapper.dataset.manifestUrl;
-      var overlay = wrapper.querySelector('.probe-overlay');
-      if (!overlay) return;
+        wrapper.dataset.probeReady = 'true';
 
-      var loading = overlay.querySelector('.probe-loading');
-      var auth = overlay.querySelector('.probe-auth');
-      var resolved = false;
-      var checkInterval = null;
-      var timeoutId = null;
+        var displayUrl = wrapper.dataset.displayUrl || '#';
+        var overlay = wrapper.querySelector('.probe-overlay');
+        var viewer = wrapper.querySelector('.viewer-container');
 
-      function cleanupTimers() {
-        if (checkInterval) clearInterval(checkInterval);
-        if (timeoutId) clearTimeout(timeoutId);
-      }
+        if (!overlay || !viewer) return;
 
-      function showSuccess() {
-        if (resolved) return;
-        resolved = true;
-        cleanupTimers();
-        overlay.remove();
-      }
+        var resolved = false;
+        var checkInterval = null;
+        var timeoutId = null;
+        var errorObserver = null;
 
-      function showAuthBox() {
-        if (resolved) return;
-        resolved = true;
-        cleanupTimers();
-        if (loading) loading.classList.add('d-none');
-        if (auth) auth.classList.remove('d-none');
-      }
+        function cleanup() {
+          if (checkInterval) {
+            clearInterval(checkInterval);
+          }
 
-      // 1) Primary probe: direct fetch to manifest
-      if (manifestUrl) {
-        fetch(manifestUrl, { method: 'GET', mode: 'cors' })
-          .then(function(resp) {
-            if (!resp.ok) throw new Error('HTTP ' + resp.status);
-            return resp.json();
-          })
-          .then(function() {
+          if (timeoutId) {
+            clearTimeout(timeoutId);
+          }
+
+          if (errorObserver) {
+            errorObserver.disconnect();
+          }
+        }
+
+        function findMiradorError() {
+          return viewer.querySelector(
+            '[role="alert"], .MuiAlert-root, .mirador-error'
+          );
+        }
+
+        function hasMiradorError() {
+          var error = findMiradorError();
+
+          if (!error) return false;
+
+          return /failed to fetch|error occurred|unable to load|technical details/i
+            .test(error.textContent || '');
+        }
+
+        function hasViewerContent() {
+          return !!viewer.querySelector(
+            '.mirador-workspace-viewport, video, canvas, img'
+          );
+        }
+
+        function showSuccess() {
+          if (resolved) return;
+
+          resolved = true;
+          cleanup();
+          overlay.remove();
+        }
+
+        function showFallback() {
+          if (resolved) return;
+
+          resolved = true;
+          cleanup();
+
+          /*
+           * Hide the complete Mirador container before displaying the
+           * fallback. This prevents Mirador's red error panel from
+           * remaining visible behind the fallback.
+           */
+          viewer.style.display = 'none';
+
+          var fallback = document.createElement('div');
+          fallback.className = 'viewer-fallback';
+          fallback.setAttribute('role', 'status');
+
+          var icon = document.createElement('div');
+          icon.className = 'viewer-fallback-icon';
+          icon.setAttribute('aria-hidden', 'true');
+          icon.textContent = '!';
+
+          var heading = document.createElement('h3');
+          heading.textContent = 'Embedded viewer unavailable';
+
+          var message = document.createElement('p');
+          message.textContent =
+            'The external image viewer could not load this item.';
+
+          var link = document.createElement('a');
+          link.className = 'btn btn-primary btn-sm';
+          link.href = displayUrl;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.textContent =
+            'Open item in Connecticut Digital Archive';
+
+          fallback.appendChild(icon);
+          fallback.appendChild(heading);
+          fallback.appendChild(message);
+          fallback.appendChild(link);
+
+          /*
+           * Replace the loading overlay completely. This also removes
+           * the old authentication message if an older cached template
+           * is still present in the page.
+           */
+          overlay.replaceChildren(fallback);
+        }
+
+        /*
+         * Do not use fetch() here. A cross-origin CORS failure does not
+         * prove that authentication is required. Watch the actual Mirador
+         * instance instead.
+         */
+        errorObserver = new MutationObserver(function() {
+          if (resolved) return;
+
+          if (hasMiradorError()) {
+            showFallback();
+          }
+        });
+
+        errorObserver.observe(viewer, {
+          childList: true,
+          subtree: true
+        });
+
+        var checks = 0;
+
+        checkInterval = setInterval(function() {
+          if (resolved) return;
+
+          checks += 1;
+
+          if (hasMiradorError()) {
+            showFallback();
+            return;
+          }
+
+          if (hasViewerContent()) {
             showSuccess();
-          })
-          .catch(function() {
-            showAuthBox();
-          });
-      }
+            return;
+          }
 
-      // 2) Fallback probe: watch viewer DOM in case fetch is inconclusive
-      var checks = 0;
-      checkInterval = setInterval(function() {
-        if (resolved) return;
-        checks += 1;
+          /*
+           * 100 checks at 300ms is approximately 30 seconds.
+           */
+          if (checks >= 100) {
+            showFallback();
+          }
+        }, 300);
 
-        var success = wrapper.querySelector('.mirador-workspace-viewport, video, canvas');
-        var error =
-          wrapper.querySelector('[role="alert"]') ||
-          wrapper.querySelector('.MuiAlert-root') ||
-          wrapper.querySelector('.mirador-error');
-
-        if (success) return showSuccess();
-        if (error) return showAuthBox();
-
-        if (checks >= 60) showAuthBox(); // ~18s
-      }, 300);
-
-      timeoutId = setTimeout(function() {
-        showAuthBox();
-      }, 18000);
-    });
+        timeoutId = setTimeout(function() {
+          showFallback();
+        }, 30000);
+      });
   }
 
-  document.addEventListener('DOMContentLoaded', function() { initMiradorProbe(document); });
-  document.addEventListener('turbo:load', function() { initMiradorProbe(document); });
+  document.addEventListener('DOMContentLoaded', function() {
+    initMiradorProbe(document);
+  });
+
+  document.addEventListener('turbo:load', function() {
+    initMiradorProbe(document);
+  });
 })();
 </script>
